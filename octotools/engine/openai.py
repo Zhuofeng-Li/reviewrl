@@ -101,12 +101,6 @@ class ChatOpenAI(EngineLM, CachedEngine):
             if isinstance(content, str):
                 return self._generate_text(content, system_prompt=system_prompt, **kwargs)
             
-            elif isinstance(content, list):
-                if (not self.is_multimodal):
-                    raise NotImplementedError(f"Multimodal generation is only supported for {self.model_string}.")
-                
-                return self._generate_multimodal(content, system_prompt=system_prompt, **kwargs)
-
         except openai.LengthFinishReasonError as e:
             print(f"Token limit exceeded: {str(e)}")
             print(f"Tokens used - Completion: {e.completion.usage.completion_tokens}, Prompt: {e.completion.usage.prompt_tokens}, Total: {e.completion.usage.total_tokens}")
@@ -137,13 +131,11 @@ class ChatOpenAI(EngineLM, CachedEngine):
             }
         
     def _generate_text(
-        self, prompt, system_prompt=None, temperature=0, max_tokens=4000, top_p=0.99, response_format=None
+        self, prompt, system_prompt=None, temperature=0, max_tokens=4000, top_p=1, response_format=None
     ):
 
-        sys_prompt_arg = system_prompt if system_prompt else self.system_prompt
-
         if self.use_cache:
-            cache_key = sys_prompt_arg + prompt
+            cache_key = prompt
             cache_or_none = self._check_cache(cache_key)
             if cache_or_none is not None:
                 return cache_or_none
@@ -153,7 +145,6 @@ class ChatOpenAI(EngineLM, CachedEngine):
             response = self.client.beta.chat.completions.parse(
                 model=self.model_string,
                 messages=[
-                    {"role": "system", "content": sys_prompt_arg},
                     {"role": "user", "content": prompt},
                 ],
                 frequency_penalty=0,
@@ -171,7 +162,6 @@ class ChatOpenAI(EngineLM, CachedEngine):
             response = self.client.chat.completions.create(
                 model=self.model_string,
                 messages=[
-                    {"role": "system", "content": sys_prompt_arg},
                     {"role": "user", "content": prompt},
                 ],
                 frequency_penalty=0,
@@ -217,95 +207,3 @@ class ChatOpenAI(EngineLM, CachedEngine):
 
     def __call__(self, prompt, **kwargs):
         return self.generate(prompt, **kwargs)
-
-    def _format_content(self, content: List[Union[str, bytes]]) -> List[dict]:
-        formatted_content = []
-        for item in content:
-            if isinstance(item, bytes):
-                base64_image = base64.b64encode(item).decode('utf-8')
-                formatted_content.append({
-                    "type": "image_url",
-                    "image_url": {
-                        "url": f"data:image/jpeg;base64,{base64_image}"
-                    }
-                })
-            elif isinstance(item, str):
-                formatted_content.append({
-                    "type": "text",
-                    "text": item
-                })
-            else:
-                raise ValueError(f"Unsupported input type: {type(item)}")
-        return formatted_content
-
-    def _generate_multimodal(
-        self, content: List[Union[str, bytes]], system_prompt=None, temperature=0, max_tokens=4000, top_p=0.99, response_format=None
-    ):
-        sys_prompt_arg = system_prompt if system_prompt else self.system_prompt
-        formatted_content = self._format_content(content)
-
-        if self.use_cache:
-            cache_key = sys_prompt_arg + json.dumps(formatted_content)
-            cache_or_none = self._check_cache(cache_key)
-            if cache_or_none is not None:
-                return cache_or_none
-
-        # Chat models given structured output format
-        if self.is_chat_model and self.support_structured_output and response_format is not None:
-            response = self.client.beta.chat.completions.parse(
-                model=self.model_string,
-                messages=[
-                    {"role": "system", "content": sys_prompt_arg},
-                    {"role": "user", "content": formatted_content},
-                ],
-                temperature=temperature,
-                max_tokens=max_tokens,
-                top_p=top_p,
-                response_format=response_format
-            )
-            response_text = response.choices[0].message.parsed
-
-        # Chat models without structured outputs
-        elif self.is_chat_model and (not self.support_structured_output or response_format is None):
-            response = self.client.chat.completions.create(
-                model=self.model_string,
-                messages=[
-                    {"role": "system", "content": sys_prompt_arg},
-                    {"role": "user", "content": formatted_content},
-                ],
-                temperature=temperature,
-                max_tokens=max_tokens,
-                top_p=top_p,
-            )
-            response_text = response.choices[0].message.content
-
-        # Reasoning models: currently only supports base response
-        elif self.is_reasoning_model:
-            response = self.client.chat.completions.create(
-                model=self.model_string,
-                messages=[
-                    {"role": "user", "content": formatted_content},
-                ],
-                max_completion_tokens=max_tokens,
-                reasoning_effort="medium"
-            )
-            # Workaround for handling length finish reason
-            if "finishreason" in response.choices[0] and response.choices[0].finishreason == "length":
-                response_text = "Token limit exceeded"
-            else:
-                response_text = response.choices[0].message.content
-
-        # Reasoning models: Pro models using v1/completions
-        elif self.is_pro_reasoning_model:
-            response = self.client.responses.create(
-                model=self.model_string,
-                input=str(formatted_content), # NOTE: simple string conversion for now
-                reasoning={
-                    "effort": "medium"
-                },
-            )
-            response_text = response.output[1].content[0].text
-
-        if self.use_cache:
-            self._save_cache(cache_key, response_text)
-        return response_text

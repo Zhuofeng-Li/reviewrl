@@ -11,10 +11,10 @@ from octotools.models.memory import Memory
 
 
 class Planner:
-    def __init__(self, llm_engine_name: str, toolbox_metadata: dict = None, available_tools: List = None, verbose: bool = False):
+    def __init__(self, llm_engine_name: str, toolbox_metadata: dict = None, available_tools: List = None, verbose: bool = False, port: int = 8000):
         self.llm_engine_name = llm_engine_name
-        self.llm_engine_mm = create_llm_engine(model_string=llm_engine_name, is_multimodal=True)
-        self.llm_engine = create_llm_engine(model_string=llm_engine_name, is_multimodal=False)
+        self.llm_engine_mm = create_llm_engine(model_string=llm_engine_name, is_multimodal=True, port=port)
+        self.llm_engine = create_llm_engine(model_string=llm_engine_name, is_multimodal=False, port=port)
         self.toolbox_metadata = toolbox_metadata if toolbox_metadata is not None else {}
         self.available_tools = available_tools if available_tools is not None else []
         self.verbose = verbose
@@ -33,19 +33,8 @@ class Planner:
                 print(f"Error processing image file: {str(e)}")
         return image_info
 
-    def generate_base_response(self, question: str, image: str, max_tokens: str = 4000) -> str:
-        image_info = self.get_image_info(image)
-
-        input_data = [question]
-        if image_info and "image_path" in image_info:
-            try:
-                with open(image_info["image_path"], 'rb') as file:
-                    image_bytes = file.read()
-                input_data.append(image_bytes)
-            except Exception as e:
-                print(f"Error reading image file: {str(e)}")
-
-        self.base_response = self.llm_engine_mm(input_data, max_tokens=max_tokens)
+    def generate_base_response(self, question: str, max_tokens: str = 4000) -> str:
+        self.base_response = self.llm_engine(question, max_tokens=max_tokens)
 
         return self.base_response
 

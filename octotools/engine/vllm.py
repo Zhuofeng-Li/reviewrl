@@ -27,17 +27,20 @@ class ChatVLLM(EngineLM, CachedEngine):
         system_prompt=DEFAULT_SYSTEM_PROMPT,
         is_multimodal: bool=False,
         use_cache: bool=True,
+        port: int=8000,
         **kwargs):
         """
         :param model_string:
         :param system_prompt:
         :param is_multimodal:
+        :param port: Port number for VLLM server (default: 8000)
         """
 
         self.model_string = model_string
         self.use_cache = use_cache
         self.system_prompt = system_prompt
         self.is_multimodal = is_multimodal
+        self.port = port
 
         if self.use_cache:
             root = platformdirs.user_cache_dir("octotools")
@@ -45,14 +48,14 @@ class ChatVLLM(EngineLM, CachedEngine):
             self.image_cache_dir = os.path.join(root, "image_cache")
             os.makedirs(self.image_cache_dir, exist_ok=True)
             super().__init__(cache_path=cache_path)
-        
+
         try:
             self.client = OpenAI(
-                base_url="http://localhost:8888/v1",
+                base_url=f"http://localhost:{self.port}/v1",
                 api_key="dummy-token",
             )
         except Exception as e:
-            raise ValueError(f"Failed to connect to VLLM server. Please ensure the server is running and try again. Please ensure that the model is running at localhost:8888.")
+            raise ValueError(f"Failed to connect to VLLM server. Please ensure the server is running and try again. Please ensure that the model is running at localhost:{self.port}.")
 
         if self.client.models.list().data[0].id != self.model_string:
             raise ValueError(f"The VLLM server is running, but the model {self.model_string} is not available. Please check the model name and try again.")
